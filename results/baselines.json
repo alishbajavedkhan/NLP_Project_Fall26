@@ -1,0 +1,200 @@
+{
+  "sentiment": {
+    "majority": {
+      "accuracy": 0.3742,
+      "macro_f1": 0.1815,
+      "test500": {
+        "accuracy": 0.398,
+        "macro_f1": 0.1898
+      }
+    },
+    "tfidf_lr": {
+      "accuracy": 0.6622,
+      "macro_f1": 0.6593,
+      "chosen_C": 1.0,
+      "val_macro_f1": 0.6713,
+      "fit_seconds": 0.86,
+      "test500": {
+        "accuracy": 0.66,
+        "macro_f1": 0.6586
+      },
+      "confusion_matrix": {
+        "labels": [
+          "positive",
+          "negative",
+          "neutral"
+        ],
+        "matrix": [
+          [
+            465,
+            46,
+            187
+          ],
+          [
+            41,
+            292,
+            175
+          ],
+          [
+            106,
+            96,
+            519
+          ]
+        ]
+      },
+      "per_class_f1": {
+        "positive": 0.7099,
+        "negative": 0.62,
+        "neutral": 0.6479
+      },
+      "acc_by_domain": {
+        "dramas": 0.662,
+        "food and recipes": 0.7138,
+        "politics": 0.5881,
+        "software,blog and forum reviews": 0.7256,
+        "sports": 0.6113
+      },
+      "negation": {
+        "share_of_test": 0.223,
+        "acc_with_negation": 0.5791,
+        "acc_without_negation": 0.686
+      }
+    },
+    "tfidf_svm": {
+      "accuracy": 0.6606,
+      "macro_f1": 0.658,
+      "chosen_C": 1.0,
+      "val_macro_f1": 0.6806,
+      "fit_seconds": 0.2,
+      "test500": {
+        "accuracy": 0.66,
+        "macro_f1": 0.6591
+      }
+    },
+    "learning_curve_tfidf_lr": {
+      "100": {
+        "macro_f1_mean": 0.4571,
+        "macro_f1_std": 0.0385,
+        "accuracy_mean": 0.488
+      },
+      "500": {
+        "macro_f1_mean": 0.5435,
+        "macro_f1_std": 0.0224,
+        "accuracy_mean": 0.5518
+      },
+      "1000": {
+        "macro_f1_mean": 0.5776,
+        "macro_f1_std": 0.0045,
+        "accuracy_mean": 0.584
+      },
+      "2000": {
+        "macro_f1_mean": 0.6007,
+        "macro_f1_std": 0.0158,
+        "accuracy_mean": 0.607
+      },
+      "5000": {
+        "macro_f1_mean": 0.6459,
+        "macro_f1_std": 0.004,
+        "accuracy_mean": 0.6494
+      },
+      "6742": {
+        "macro_f1_mean": 0.6593,
+        "macro_f1_std": 0.0,
+        "accuracy_mean": 0.6622
+      }
+    }
+  },
+  "emotion": {
+    "majority_labelset": {
+      "micro_f1": 0.3788,
+      "macro_f1": 0.1074,
+      "exact_match": 0.198,
+      "hamming_loss": 0.2599,
+      "test500": {
+        "micro_f1": 0.3874,
+        "macro_f1": 0.1099,
+        "exact_match": 0.186,
+        "hamming_loss": 0.2593
+      },
+      "labelset": [
+        "sadness"
+      ]
+    },
+    "tfidf_lr_ovr": {
+      "micro_f1": 0.6532,
+      "macro_f1": 0.6329,
+      "exact_match": 0.3134,
+      "hamming_loss": 0.202,
+      "chosen_C": 1.0,
+      "thresholds": {
+        "anger": 0.45,
+        "disgust": 0.45,
+        "fear": 0.35,
+        "sadness": 0.4,
+        "surprise": 0.45,
+        "happiness": 0.55
+      },
+      "val_macro_f1": 0.6168,
+      "fit_seconds": 0.3,
+      "test500": {
+        "micro_f1": 0.6473,
+        "macro_f1": 0.6254,
+        "exact_match": 0.32,
+        "hamming_loss": 0.2063
+      },
+      "per_label_f1": {
+        "anger": 0.6078,
+        "disgust": 0.584,
+        "fear": 0.5549,
+        "sadness": 0.7265,
+        "surprise": 0.6575,
+        "happiness": 0.6667
+      },
+      "exact_match_by_n_gold": {
+        "0": {
+          "n": 20,
+          "exact_match": 0.7
+        },
+        "1": {
+          "n": 490,
+          "exact_match": 0.3265
+        },
+        "2": {
+          "n": 334,
+          "exact_match": 0.2994
+        },
+        "3": {
+          "n": 70,
+          "exact_match": 0.2
+        }
+      }
+    },
+    "learning_curve_tfidf_lr": {
+      "100": {
+        "micro_f1_mean": 0.4812,
+        "macro_f1_mean": 0.3949,
+        "macro_f1_std": 0.0266
+      },
+      "500": {
+        "micro_f1_mean": 0.5729,
+        "macro_f1_mean": 0.5354,
+        "macro_f1_std": 0.0073
+      },
+      "1000": {
+        "micro_f1_mean": 0.606,
+        "macro_f1_mean": 0.5822,
+        "macro_f1_std": 0.0079
+      },
+      "2000": {
+        "micro_f1_mean": 0.6378,
+        "macro_f1_mean": 0.6196,
+        "macro_f1_std": 0.0029
+      },
+      "3216": {
+        "micro_f1_mean": 0.6591,
+        "macro_f1_mean": 0.6405,
+        "macro_f1_std": 0.0
+      }
+    }
+  }
+}

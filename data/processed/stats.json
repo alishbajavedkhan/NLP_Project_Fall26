@@ -1,0 +1,50 @@
+{
+  "sentiment": {
+    "n_total": 9633,
+    "split_sizes": {
+      "train": 6742,
+      "val": 964,
+      "test": 1927
+    },
+    "class_counts": {
+      "neutral": 3606,
+      "positive": 3487,
+      "negative": 2540
+    },
+    "domain_counts": {
+      "software,blog and forum reviews": 2408,
+      "sports": 1963,
+      "politics": 1958,
+      "dramas": 1806,
+      "food and recipes": 1498
+    },
+    "unanimous_share": 0.777,
+    "median_chars": 59
+  },
+  "emotion": {
+    "n_total": 4595,
+    "split_sizes": {
+      "train": 3216,
+      "val": 460,
+      "test": 919
+    },
+    "label_counts": {
+      "anger": 810,
+      "disgust": 760,
+      "fear": 609,
+      "sadness": 2186,
+      "surprise": 1548,
+      "happiness": 1043
+    },
+    "labels_per_text": {
+      "0": 101,
+      "1": 2446,
+      "2": 1667,
+      "3": 349,
+      "4": 31,
+      "5": 1
+    },
+    "mean_labels_per_text": 1.514,
+    "median_chars": 95
+  }
+}
