@@ -1,0 +1,438 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{url}
+
+\begin{document}
+
+\title{When Is Prompting Enough? Few-Shot Prompting versus Efficient Fine-Tuning for Urdu Sentiment and Emotion Classification}
+
+\author{\IEEEauthorblockN{1\textsuperscript{st} Akbar Munj}
+\IEEEauthorblockA{\textit{Dept. of Computer Science} \\
+\textit{Lahore University of Management Sciences}\\
+Lahore, Pakistan \\
+27100023@lums.edu.pk}
+\and
+\IEEEauthorblockN{2\textsuperscript{nd} Alishba Javed Khan}
+\IEEEauthorblockA{\textit{Dept. of Computer Science} \\
+\textit{Lahore University of Management Sciences}\\
+Lahore, Pakistan \\
+27100353@lums.edu.pk}
+\and
+\IEEEauthorblockN{3\textsuperscript{rd} Minaa Azmat}
+\IEEEauthorblockA{\textit{Dept. of Computer Science} \\
+\textit{Lahore University of Management Sciences}\\
+Lahore, Pakistan \\
+27100176@lums.edu.pk}
+\and
+\IEEEauthorblockN{4\textsuperscript{th} Vania Amad}
+\IEEEauthorblockA{\textit{Dept. of Computer Science} \\
+\textit{Lahore University of Management Sciences}\\
+Lahore, Pakistan \\
+27100318@lums.edu.pk}
+}
+
+\maketitle
+
+\begin{abstract}
+Large language models can classify text from a handful of in-context examples, but it is
+unclear when this is enough for a low-resource language such as Urdu, and when a small
+labelled set and a fine-tuned model are the better investment. We compare $k$-shot
+prompting ($k \in \{0,1,5,10,50\}$, up to five demonstration sets per $k$) of
+Qwen2.5-7B-Instruct and Llama-3.1-8B-Instruct with full fine-tuning of multilingual encoders
+and QLoRA adaptation of a 1.5B decoder, on three-class sentiment (SAU-18) and six-label
+emotion classification (Urdu tweets), with shared splits, metrics and a fixed test subset.
+Our harness encodes the shared demonstration prefix once and reuses its key-value cache, so a
+40-fold longer prompt costs only 32\% more time. Prompting is strongly task dependent: on
+sentiment, demonstrations never beat zero-shot Qwen (66.0 macro-F1) because balanced
+demonstrations shift the label prior away from the neutral class, while on emotion 50 shots
+lift Llama from 42.1 to 61.1 macro-F1. Variance across demonstration sets shrinks with $k$.
+Fully fine-tuned multilingual encoders overtake the best prompt with about 1,000 (XLM-R) to
+3,000 (mBERT) labelled examples; XLM-R reaches 77.1 sentiment and 64.6 emotion macro-F1. QLoRA
+on a 1.5B decoder trains far fewer parameters but was slower, needed more memory and scored
+lower than full fine-tuning of the encoders.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Urdu, sentiment analysis, multi-label emotion, in-context learning, few-shot prompting, LoRA, QLoRA
+\end{IEEEkeywords}
+
+\section{Introduction}
+Urdu is spoken by more than 200 million people but has few labelled corpora for affective
+tasks. Instruction-tuned large language models (LLMs) promise to sidestep annotation through
+in-context learning \cite{brown2020gpt3}, yet their quality in non-English languages lags
+behind English \cite{ahuja2023mega} and few-shot results are known to depend on which
+demonstrations are chosen and how they are ordered \cite{zhao2021calibrate,lu2022order}.
+The practical question for a team with a small budget is therefore: \emph{how many labelled
+Urdu examples does it take before training a model beats prompting one, and what does each
+option cost?}
+
+We answer this question for two tasks of different shape: three-class sentiment and
+six-label emotion classification. Part~1 studies $k$-shot prompting of two open 7--8B
+instruction models, with several random demonstration sets per $k$, so that we measure both
+the mean and the spread of quality (a bias-variance view of the shot count). Part~2 trains
+models on growing labelled subsets: full fine-tuning of multilingual BERT
+\cite{devlin2019bert} and XLM-R \cite{conneau2020xlmr}, and QLoRA
+\cite{hu2021lora,dettmers2023qlora} on a 1.5B decoder, sweeping the adapter rank. All methods
+share one data pipeline, one metric module and one fixed 500-item test subset.
+
+Our contributions are: (i) a controlled comparison over 76 prompting runs (38,000 LLM
+generations) and 68 fine-tuning runs; (ii) an evaluation harness that reuses the key-value
+cache of the shared demonstration prefix, which makes the cost of a prompting run almost
+independent of $k$; (iii) evidence that demonstrations help multi-label emotion but hurt
+three-class sentiment through a label-prior shift, and that the variance across
+demonstration sets falls as $k$ grows; (iv) data-efficiency curves locating where fine-tuning
+overtakes prompting; and (v) a data audit that removes a text-length shortcut from the public
+Urdu emotion release.
+
+\section{Related Work}
+Urdu sentiment has been studied with deep sequence models on SAU-18 \cite{safder2021urdu} and
+with mBERT on UCSA-21 \cite{khan2022mbert}; Urdu multi-label emotion was introduced by Ashraf
+et al. \cite{ashraf2022emotion} and extended in the EmoThreat shared task
+\cite{butt2022emothreat}. These works train task-specific models on the full training sets
+and do not study prompting. In-context learning is sensitive to the choice, order and label
+balance of demonstrations \cite{zhao2021calibrate,lu2022order}, and the input-label mapping in
+demonstrations can matter less than their format \cite{min2022rethinking}. LoRA
+\cite{hu2021lora} and QLoRA \cite{dettmers2023qlora} reduce the cost of adapting large models
+by training low-rank updates on a frozen (and, for QLoRA, 4-bit) base. We bring these lines
+together in a single controlled setting for Urdu.
+
+\section{Data}
+\textit{Sentiment.} SAU-18 \cite{safder2021urdu} contains 10,008 Urdu reviews from five
+domains, each labelled by three annotators. We take the majority label, drop items without a
+majority and duplicates, and keep 9,633 texts (77.7\% unanimous).
+\textit{Emotion.} We use the labelled EmoThreat Task~A release \cite{butt2022emothreat}, which
+contains the tweets of \cite{ashraf2022emotion}. Our audit found that all 2,913 texts longer
+than 280 characters are ``neutral'' passages (median 980 characters) while every
+emotion-labelled item is a tweet of at most 139 characters, so length alone reveals the
+``no emotion'' case (a first baseline reached 98.7\% exact match on these items). We keep
+tweet-length texts, leaving 4,595 tweets with 1.51 emotions on average.
+Both corpora are split 70/10/20 with a fixed seed, stratified by class or label combination,
+and a script asserts that no text occurs in two splits (Table~\ref{tab:data}).
+
+\begin{table}[t]
+\caption{Data after cleaning and the fixed splits}
+\label{tab:data}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrl@{}}
+\toprule
+Task & Train & Val & Test & Labels \\
+\midrule
+Sentiment & 6,742 & 964 & 1,927 & neu 37\%, pos 36\%, neg 26\% \\
+Emotion & 3,216 & 460 & 919 & sad 2,186, surp 1,548, hap 1,043, \\
+ & & & & ang 810, disg 760, fear 609 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Methodology}
+\subsection{Evaluation Protocol}
+Sentiment is scored with accuracy and macro-F1; emotion with micro-F1, macro-F1, exact-match
+accuracy (EM) and Hamming loss (HL). Every hyperparameter, epoch and decision threshold is
+chosen on the validation split. Because LLM inference is the most expensive component, all
+methods are compared on the same fixed random 500-item subset of each test set (TF-IDF scores
+on the subset and on the full test set differ by at most 0.8 points). Differences against the
+TF-IDF baseline are tested with a paired bootstrap over test items (2,000 resamples, 95\%
+interval) \cite{berg2012significance}.
+
+\subsection{Few-Shot Prompting (Part 1)}
+\textit{Demonstrations.} For each $k$ we draw demonstrations from the training split only.
+For sentiment and $k \ge 3$ the draw is class-balanced; for emotion it is uniform, which
+preserves the natural co-occurrence of labels. Each $k > 0$ is repeated with five
+demonstration sets (three for $k = 50$), giving 19 runs per model and task. Demonstrations
+longer than 300 characters are truncated.
+
+\textit{Prompt.} A fixed English system instruction lists the allowed labels and the answer
+format (a single label for sentiment; a comma-separated list or ``none'' for emotion). Each
+demonstration is a user turn (``Text: \dots'') followed by an assistant turn with the gold
+answer, and the test text is the final user turn, rendered with each model's own chat
+template. Decoding is greedy (at most 6 new tokens for sentiment, 24 for emotion).
+
+\textit{Parsing.} For sentiment the first label word in the output is taken; for emotion every
+label name matched as a whole word is set. Outputs with no valid label (and, for emotion, no
+``none'') count as invalid, fall back to a fixed default (neutral / empty set), and are
+reported as the invalid rate.
+
+\textit{Shared-prefix caching.} Within one run all $n$ prompts share the same instruction and
+demonstrations and differ only in the final turn, i.e.\ prompt $i$ is $[P; s_i]$ with
+$|P| \gg |s_i|$ for large $k$. Encoding every prompt from scratch costs
+$O(n(|P| + |s|))$ tokens of prefill, and batching padded 50-shot prompts (3,500--3,800
+tokens) exceeded the memory of a 16\,GB GPU. We instead compute the longest common
+\emph{token} prefix of all prompts of a run (computed on token ids, so that tokenisation at
+the boundary is exact), encode it once, and for every test item copy its key-value cache and
+decode only $s_i$. The cost falls to $O(|P| + n|s|)$, peak memory is that of a single
+sequence, and, since decoding is greedy and the model sees exactly the same tokens, the outputs match
+those of full prompts up to floating-point differences.
+
+\textit{Models.} Qwen2.5-7B-Instruct \cite{qwen2025} and Llama-3.1-8B-Instruct \cite{llama3},
+both loaded with 4-bit NF4 weights and fp16 computation, one model copy per GPU.
+
+\subsection{Fine-Tuning (Part 2)}
+\textit{Encoders.} mBERT (bert-base-multilingual-cased, 178M parameters) and XLM-R base receive
+a linear head on the first token and are fully fine-tuned with AdamW (learning rate
+$2\cdot10^{-5}$, batch 16, maximum length 128, cross-entropy for sentiment and binary
+cross-entropy for emotion).
+
+\textit{QLoRA.} Qwen2.5-1.5B (base) is loaded in 4-bit NF4 and wrapped as a sequence
+classifier that reads the hidden state of the last non-padding token. LoRA adapters are added
+to the query, key, value and output projections with rank $r \in \{4,8,16,32\}$,
+$\alpha = 2r$ and dropout 0.05; only the adapters and the classification head are trained
+(1.1M--8.7M parameters, learning rate $2\cdot10^{-4}$, batch 8).
+
+\textit{Training schedule and selection.} With very small training sets a fixed number of
+epochs yields only a few optimiser steps, so every run trains for
+$\max(E, \lceil 150\,b/n \rceil)$ epochs, i.e.\ at least 150 updates ($E = 4$ for encoders,
+2 for QLoRA; $b$ batch size, $n$ training examples). After every epoch the model is scored on
+the validation split; the best epoch is reported on test. For emotion, one decision threshold
+per label is tuned on validation (grid 0.10--0.70). We log test scores, wall-clock training
+time, peak GPU memory and trainable parameters.
+
+\textit{Grid.} Training sizes $n \in \{100, 500, 1000, 3000, \text{full}\}$ with three seeds for
+mBERT; XLM-R at $n \in \{100, 1000, \text{full}\}$ with one seed (three at full size); QLoRA with all four ranks at
+$n = 1000$ and with $r = 16$ at $n \in \{100, 500, 3000\}$ (emotion: full), two seeds each.
+Subsets are drawn at random per seed.
+
+\subsection{Baselines and Setup}
+The baselines from our intermediate report are kept unchanged: majority class (or label set)
+and TF-IDF word 1--2-gram and character 2--5-gram features with logistic regression
+(one-vs-rest with per-label thresholds for emotion) and a linear SVM. All GPU runs used Kaggle
+sessions with two NVIDIA T4 GPUs (16\,GB each, no bf16 support); the two tasks ran in parallel,
+one per GPU. The full study, including probe runs, used about 19 GPU-hours.
+
+\section{Results and Discussion}
+\subsection{Few-Shot Prompting: Effect of $k$}
+Table~\ref{tab:fewshot} and Fig.~\ref{fig:fewshot} give the macro-F1 of both LLMs for every
+shot count. The two tasks behave in opposite ways.
+
+\begin{table}[t]
+\caption{Few-shot macro-F1 (\%) on the 500-item test subset: mean $\pm$ standard deviation
+over demonstration sets (5 sets for $k$ = 1--10, 3 for $k$ = 50). Tok.: prompt length in
+tokens; Sec.: seconds per run of 500 items on one T4 (both averaged over models and tasks)}
+\label{tab:fewshot}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}rccccrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Sentiment} & \multicolumn{2}{c}{Emotion} & & \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+$k$ & Qwen-7B & Llama-8B & Qwen-7B & Llama-8B & Tok. & Sec. \\
+\midrule
+0 & \textbf{66.0} & \textbf{59.9} & 46.5 & 42.1 & 123 & 473 \\
+1 & 61.3$\pm$1.9 & 59.0$\pm$2.9 & 48.6$\pm$2.5 & 57.6$\pm$2.1 & 190 & 442 \\
+5 & 64.0$\pm$0.7 & 59.8$\pm$2.4 & 49.5$\pm$2.2 & 58.5$\pm$1.0 & 502 & 449 \\
+10 & 63.6$\pm$0.3 & 59.4$\pm$2.8 & 51.3$\pm$2.3 & 58.2$\pm$1.4 & 821 & 462 \\
+50 & 63.7$\pm$0.4 & 54.7$\pm$1.5 & \textbf{55.4}$\pm$2.2 & \textbf{61.1}$\pm$1.1 & 3,688 & 598 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_fewshot.pdf}
+\caption{Few-shot macro-F1 against the number of demonstrations (mean and standard deviation
+over demonstration sets). The dotted line is TF-IDF + LR trained on the full training set.}
+\label{fig:fewshot}
+\end{figure}
+
+\textit{Emotion: more shots help.} Both models improve almost monotonically with $k$: Llama
+rises from 42.1 (zero-shot) to 61.1 macro-F1 at $k = 50$ and Qwen from 46.5 to 55.4. Exact
+match follows the same trend (Llama 14.4\% $\rightarrow$ 39.9\%). Part of Llama's zero-shot gap is
+a format failure rather than a lack of knowledge: 25.2\% of its zero-shot outputs name the
+emotions in Urdu (e.g.\ \emph{khauf} ``fear'', \emph{ghussa} ``anger'') instead of using the
+English labels, and one demonstration removes this completely (invalid rate 0\% for all
+$k \ge 1$; at most 0.4\% for Qwen in every setting). At $k = 50$, Llama is within the
+bootstrap interval of the TF-IDF model trained on all 3,216 tweets
+($-5.6$ to $+1.4$ points).
+
+\textit{Sentiment: demonstrations hurt.} Zero-shot Qwen is the best prompted model (66.0
+macro-F1, equal to TF-IDF: interval $-5.1$ to $+5.3$ points), and no $k > 0$ beats it; Llama
+also peaks at $k = 0$ and drops to 54.7 at $k = 50$. The per-class recalls explain why. SAU-18
+is 40\% neutral, and zero-shot Qwen recalls neutral reviews best (75\%). Our class-balanced
+demonstrations show neutral only one third of the time, and the model follows this prior:
+neutral recall falls to 60.6--64.0\% while negative recall rises from 55\% to 66--70\%. This is the
+majority-label and recency bias described by Zhao et al.\ \cite{zhao2021calibrate}, here
+appearing as a shift of the label prior. Llama under-predicts neutral at every $k$ (25--34\%
+of its predictions against 40\% gold), and at $k = 50$ its negative recall collapses to 50\%.
+
+\textit{Bias and variance.} The spread across demonstration sets is largest at $k = 1$ (up to
+2.9 points) and shrinks with more shots wherever the mean is stable: Qwen sentiment goes from
+1.9 to 0.3--0.4 points for $k \ge 10$, and Llama emotion from 2.1 to 1.1. Small $k$ is thus
+not ``low variance'' in our setting: a single demonstration makes the result depend strongly on
+which example was drawn (Qwen sentiment ranges from 58.2 to 63.0 at $k = 1$). Larger $k$ buys
+stability, and on emotion also accuracy. The operating point we recommend is therefore
+$k = 0$ for sentiment with Qwen and $k = 50$ for emotion with Llama.
+
+\textit{Cost.} Thanks to shared-prefix caching, a run of 500 items takes 360\,s for
+zero-shot Qwen sentiment and 475\,s at $k = 50$, although the prompt is 40 times longer (90 vs
+3,574 tokens). Without caching, the 50-shot prefill alone would be about 1.8M tokens per run.
+
+\subsection{Prompting versus Fine-Tuning}
+Table~\ref{tab:main} compares all methods on the same 500 items, and Fig.~\ref{fig:datasize}
+shows how the trained models scale with labelled data.
+
+\begin{table*}[t]
+\caption{All methods on the fixed 500-item test subsets (\%, except Hamming loss HL). Few-shot rows
+average over demonstration sets; fine-tuned rows over seeds. $n$: training examples
+(sentiment/emotion). Bold: best per column}
+\label{tab:main}
+\centering
+\footnotesize
+\begin{tabular}{@{}lcrcccccc@{}}
+\toprule
+ & & & \multicolumn{2}{c}{Sentiment (3-class)} & \multicolumn{4}{c}{Emotion (6-label)} \\
+\cmidrule(lr){4-5}\cmidrule(lr){6-9}
+Method & $n$ & Trained params & Acc. & Macro-F1 & Micro-F1 & Macro-F1 & Exact & HL \\
+\midrule
+Majority class / label set & -- & -- & 39.8 & 19.0 & 38.7 & 11.0 & 18.6 & 0.259 \\
+TF-IDF + LR & 6,742/3,216 & -- & 66.0 & 65.9 & 64.7 & 62.5 & 32.0 & 0.206 \\
+\midrule
+Qwen2.5-7B, $k$=0 & 0 & 0 & 66.2 & 66.0 & 46.9 & 46.5 & 22.8 & 0.241 \\
+Qwen2.5-7B, $k$=50 & 50 & 0 & 63.4 & 63.7 & 57.0 & 55.4 & 30.9 & 0.229 \\
+Llama-3.1-8B, $k$=0 & 0 & 0 & 60.0 & 59.9 & 48.8 & 42.1 & 14.4 & 0.241 \\
+Llama-3.1-8B, $k$=50 & 50 & 0 & 55.1 & 54.7 & 63.2 & 61.1 & \textbf{39.9} & 0.187 \\
+\midrule
+mBERT (full FT) & 6,742/3,216 & 177.9M & 74.1 & 74.2 & 65.4 & 62.2 & 35.5 & 0.189 \\
+XLM-R (full FT) & 6,742/3,216 & 278.0M & \textbf{75.7} & \textbf{75.8} & \textbf{67.2} & \textbf{65.0} & 37.1 & \textbf{0.179} \\
+QLoRA Qwen2.5-1.5B, $r$=16 & 3,000/3,216 & 4.4M & 64.5 & 64.6 & 61.8 & 59.3 & 28.4 & 0.216 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_datasize.pdf}
+\caption{Test macro-F1 (full test set) against the number of labelled training examples (mean
+and standard deviation over seeds). The dashed line marks the best few-shot result (500-item
+subset), which uses at most 50 labelled examples.}
+\label{fig:datasize}
+\end{figure}
+
+\begin{table}[t]
+\caption{Adaptation cost at $n = 1{,}000$ training examples: test macro-F1 (\%, full test set,
+mean $\pm$ std over seeds), peak GPU memory (GB) and training time per emotion run (minutes,
+one T4, including per-epoch validation)}
+\label{tab:rank}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrccrr@{}}
+\toprule
+Model & Params & Sentiment & Emotion & GB & Min. \\
+\midrule
+mBERT & 177.9M & 60.7$\pm$2.2 & 56.3$\pm$2.2 & 3.6 & 1.2 \\
+XLM-R & 278.0M & 71.5 & 60.0 & 5.6 & 1.3 \\
+\midrule
+QLoRA $r$=4 & 1.1M & 54.2$\pm$5.8 & 50.4$\pm$3.1 & 7.8 & 12.5 \\
+QLoRA $r$=8 & 2.2M & 56.1$\pm$3.1 & 51.5$\pm$1.8 & 9.3 & 12.5 \\
+QLoRA $r$=16 & 4.4M & 56.8$\pm$3.1 & 52.4$\pm$1.9 & 8.1 & 12.5 \\
+QLoRA $r$=32 & 8.7M & 58.0$\pm$1.0 & 54.9$\pm$0.3 & 9.4 & 12.5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textit{Where training overtakes prompting.} Prompting is the most label-efficient option at
+the low end: with at most 50 labelled examples Llama reaches 61.1 emotion macro-F1, whereas
+mBERT trained on 100 or 500 tweets reaches only 46.8 and 53.2. Encoders catch up quickly,
+however (Fig.~\ref{fig:datasize}). On sentiment, mBERT passes the best prompt (66.0) between
+1,000 (60.7) and 3,000 (70.0) examples, and XLM-R already at 1,000 (71.5). On emotion, mBERT
+needs about 3,000 tweets (61.9) and XLM-R about 1,000 (60.0). With the full training sets,
+XLM-R is the best model on both tasks (77.1 sentiment and 64.6 emotion macro-F1 on the full
+test set), and both encoders beat TF-IDF on sentiment by a significant margin (bootstrap
+intervals $+3.8$ to $+12.2$ points for mBERT and $+5.6$ to $+15.0$ for XLM-R). On emotion the
+encoders and TF-IDF are statistically tied on the 500-item subset (XLM-R: $-3.1$ to $+3.0$),
+so a bag-of-$n$-grams model remains a strong and very cheap choice for Urdu emotion. The
+TF-IDF learning curves make the value of a pretrained encoder concrete: TF-IDF needs all
+6,742 reviews to equal zero-shot Qwen, which mBERT matches with about 2,000.
+
+\textit{Parameter-efficient adaptation.} QLoRA on Qwen2.5-1.5B trains 20--160 times fewer
+parameters than mBERT (Table~\ref{tab:rank}) but was the weakest trained model in our budget.
+At 1,000 examples it trails mBERT by 1.4--6.5 points, depending on the rank; its peak memory is 2.2--2.6 times
+higher (7.8--9.4\,GB for the 4-bit base, its activations and the optimiser state versus 3.6\,GB
+for mBERT) and one emotion run takes about 10 times longer. Quality rises monotonically with
+the rank (sentiment 54.2 $\rightarrow$ 58.0, emotion 50.4 $\rightarrow$ 54.9 from $r = 4$ to
+32) and the spread across seeds falls (5.8 $\rightarrow$ 1.0 points on sentiment), so the
+low-rank update is capacity-limited at small ranks. In 24 of its 28 runs the last epoch was
+also the best, so the short schedule undertrains it. More data narrows but does not close the
+gap: with 3,000 reviews QLoRA reaches 64.5 sentiment macro-F1 (mBERT 70.0) and with all 3,216
+tweets 59.6 emotion macro-F1 (mBERT 62.3), while at 100 examples it is the weakest learner
+(43.2 and 38.6, against 49.1 and 46.8 for mBERT). With a small base model, QLoRA's
+memory savings matter less than its slower training, and a fully fine-tuned encoder is the
+better buy on a single 16\,GB GPU.
+
+\textit{Stability.} One of three XLM-R runs on the full sentiment set diverged in its first
+epoch and stayed at the majority class (validation macro-F1 18.2). It is detected on
+validation data, is excluded from the averages and is a known XLM-R failure mode without
+learning-rate warm-up; the other two seeds reached 76.4 and 77.8 macro-F1.
+
+\subsection{Error Analysis}
+We repeated the intermediate report's error analysis on the 500-item subset for the best
+model of each family. \textit{Negation} (21.6\% of sentiment items contain an Urdu negator)
+remains hard for TF-IDF (56.5\% accuracy with negation vs 68.6\% without) and for zero-shot
+Qwen (55.6\% vs 69.1\%), whereas fine-tuned mBERT shows no gap at all (74.1\% vs 73.7\%):
+this suggests that supervised in-domain training, rather than model scale, is what
+handles negation here.
+\textit{Neutral confusions} dominate every model: 34\% (TF-IDF), 40\% (Qwen) and 20\% (mBERT)
+of negative reviews are labelled neutral, while positive/negative swaps are rare (13 for Qwen,
+21 for mBERT, 37 for Llama out of 500). \textit{Politics} is the hardest domain for all models
+(53\% TF-IDF, 52\% Qwen, 67\% mBERT).
+
+For emotion, \textit{mixed emotions} separate the families. Llama at $k = 50$ predicts fewer
+labels per tweet (1.46) than the gold standard (1.54) and than TF-IDF (1.97). It is
+therefore excellent on single-emotion tweets (exact match 55.0\% vs 34.1\% for TF-IDF and
+46.1\% for XLM-R) but nearly never recovers three emotions (2.1\%, vs 12.5\% for TF-IDF and
+20.8\% for mBERT). Its per-label F1 trails TF-IDF on surprise (56.0 vs 66.7) and fear (56.4 vs
+59.8), the labels whose cues in Urdu tweets are most lexical.
+
+\subsection{Limitations}
+Results use one prompt template and English instructions; Urdu instructions or calibration
+\cite{zhao2021calibrate} may change the sentiment picture. QLoRA was trained for only two
+epochs and with two seeds because of the GPU budget, XLM-R with one seed below full data, and
+the LLMs were run in 4-bit precision. Sentiment results are on SAU-18 rather than UCSA-21, which
+was not available to us.
+
+\section{Conclusion}
+We compared few-shot prompting of two open 7--8B LLMs with full and parameter-efficient
+fine-tuning for Urdu sentiment and emotion classification under one shared protocol. Three
+findings stand out. First, the value of demonstrations is task dependent: they raise
+multi-label emotion F1 by up to 19 points, but on three-class sentiment zero-shot prompting is
+best and class-balanced demonstrations shift the model's label prior away from the frequent
+neutral class. More demonstrations reliably reduce the variance across demonstration sets,
+so $k = 1$ is the least reliable setting. Second, prompting wins only in the very-low-data
+regime: a fine-tuned XLM-R overtakes the best prompt with about 1,000 labelled examples and
+mBERT with 1,000--3,000, and on the same 500 test items the best fine-tuned model beats the
+best prompt by 9.8 (sentiment) and 3.9 (emotion) macro-F1 points. Third, for a small decoder QLoRA's
+parameter savings did not translate into lower memory or better data efficiency than a fully
+fine-tuned encoder. For a practitioner, our results suggest prompting a 7--8B model zero-shot
+(sentiment) or with about 50 shots (emotion) while fewer than about 1,000 labelled examples
+exist, and switching to a fine-tuned multilingual encoder beyond that point. Future work
+should test Urdu-language instructions, prompt calibration and longer QLoRA training on
+larger decoders. Code and all run logs are available at
+\url{https://github.com/alishbajavedkhan/NLP_Project_Fall26}.
+
+\begin{thebibliography}{99}
+\bibitem{brown2020gpt3} T. Brown \textit{et al.}, ``Language models are few-shot learners,'' in \textit{Proc. NeurIPS}, 2020.
+\bibitem{zhao2021calibrate} Z. Zhao, E. Wallace, S. Feng, D. Klein, and S. Singh, ``Calibrate before use: Improving few-shot performance of language models,'' in \textit{Proc. ICML}, 2021.
+\bibitem{lu2022order} Y. Lu, M. Bartolo, A. Moore, S. Riedel, and P. Stenetorp, ``Fantastically ordered prompts and where to find them: Overcoming few-shot prompt order sensitivity,'' in \textit{Proc. ACL}, 2022.
+\bibitem{min2022rethinking} S. Min \textit{et al.}, ``Rethinking the role of demonstrations: What makes in-context learning work?'' in \textit{Proc. EMNLP}, 2022.
+\bibitem{ahuja2023mega} K. Ahuja \textit{et al.}, ``MEGA: Multilingual evaluation of generative AI,'' in \textit{Proc. EMNLP}, 2023.
+\bibitem{hu2021lora} E. J. Hu \textit{et al.}, ``LoRA: Low-rank adaptation of large language models,'' in \textit{Proc. ICLR}, 2022.
+\bibitem{dettmers2023qlora} T. Dettmers, A. Pagnoni, A. Holtzman, and L. Zettlemoyer, ``QLoRA: Efficient finetuning of quantized LLMs,'' in \textit{Proc. NeurIPS}, 2023.
+\bibitem{devlin2019bert} J. Devlin, M.-W. Chang, K. Lee, and K. Toutanova, ``BERT: Pre-training of deep bidirectional transformers for language understanding,'' in \textit{Proc. NAACL}, 2019.
+\bibitem{conneau2020xlmr} A. Conneau \textit{et al.}, ``Unsupervised cross-lingual representation learning at scale,'' in \textit{Proc. ACL}, 2020.
+\bibitem{qwen2025} Qwen Team, ``Qwen2.5 technical report,'' arXiv:2412.15115, 2024.
+\bibitem{llama3} A. Grattafiori \textit{et al.}, ``The Llama 3 herd of models,'' arXiv:2407.21783, 2024.
+\bibitem{khan2022mbert} L. Khan \textit{et al.}, ``Multi-class sentiment analysis of Urdu text using multilingual BERT,'' \textit{Scientific Reports}, vol. 12, 2022.
+\bibitem{safder2021urdu} I. Safder \textit{et al.}, ``Sentiment analysis for Urdu online reviews using deep learning models,'' \textit{Expert Systems}, vol. 38, no. 8, e12751, 2021.
+\bibitem{butt2022emothreat} S. Butt \textit{et al.}, ``Overview of EmoThreat: Emotions and threat detection in Urdu at FIRE 2022,'' in \textit{CEUR Workshop Proc.}, vol. 3395, pp. 220--230, 2022.
+\bibitem{ashraf2022emotion} N. Ashraf, L. Khan, S. Butt, H.-T. Chang, G. Sidorov, and A. Gelbukh, ``Multi-label emotion classification of Urdu tweets,'' \textit{PeerJ Computer Science}, vol. 8, e896, 2022.
+\bibitem{berg2012significance} T. Berg-Kirkpatrick, D. Burkett, and D. Klein, ``An empirical investigation of statistical significance in NLP,'' in \textit{Proc. EMNLP-CoNLL}, 2012.
+\end{thebibliography}
+
+\end{document}

@@ -1,8 +1,6 @@
 __pycache__/
 *.pyc
-data/raw/
-data/processed/*.csv
-results/fewshot/*_outputs.csv
 *.aux
 *.log
 .ipynb_checkpoints/
+results/**/*smoke*

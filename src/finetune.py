@@ -162,7 +162,7 @@ def train_one(args, size, rank, seed, tr, va, te, device):
     if seed == args.seeds[0]:                      # keep test probabilities for error analysis
         pdir = RES / "preds"
         pdir.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(pdir / f"{args.task}_{args.arch}_{args.model.split('/')[-1]}_n{len(sub)}_r{rank}.npz",
+        np.savez_compressed(pdir / f"{args.task}_{args.arch}_{'smoke' if args.smoke else args.model.split('/')[-1]}_n{len(sub)}_r{rank}.npz",
                             probs=best["probs"],
                             th=np.array([]) if best["th"] is None else best["th"])
     del model
